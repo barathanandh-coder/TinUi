@@ -91,48 +91,9 @@ if (command === 'init' || command === 'create' || command === 'new') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${path.basename(resolvedPath)} — ${selected.title}</title>
+    <script src="tin_wasm_engine.js"></script>
     <script src="wasm_exec.js"></script>
-    <script>
-        const go = new Go();
-        const _wasmSources = ["tinui_engine.wasm", "app.wasm", "/tinui_engine.wasm", "/app.wasm"];
-        let _wasmPromise = null;
-        for (const src of _wasmSources) {
-            if (!_wasmPromise) {
-                _wasmPromise = fetch(src).then(res => {
-                    if (!res.ok) throw new Error("Status " + res.status);
-                    return res;
-                });
-            } else {
-                _wasmPromise = _wasmPromise.catch(() => fetch(src).then(res => {
-                    if (!res.ok) throw new Error("Status " + res.status);
-                    return res;
-                }));
-            }
-        }
-
-        _wasmPromise.then(res => WebAssembly.instantiateStreaming(res, go.importObject)).then((result) => {
-            go.run(result.instance);
-            const bootApp = () => {
-                fetch("app.ir.json").then(res => res.text()).then(irString => {
-                    try {
-                        let ret = BootTinUI(irString);
-                        if (ret) console.log(ret);
-                    } catch(e) {
-                        console.error("TinUI Boot Error:", e);
-                    }
-                }).catch(e => {
-                    console.error("Failed to fetch app.ir.json:", e);
-                });
-            };
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', bootApp);
-            } else {
-                bootApp();
-            }
-        }).catch((err) => {
-            console.error("WASM Boot Error:", err);
-        });
-    </script>
+    <script src="tin-runtime.js"></script>
 </head>
 <body style="margin: 0; padding: 0; background-color: #0a0b10; color: #ffffff; font-family: 'Inter', sans-serif;">
     <div id="tinui-root"></div>
@@ -142,11 +103,14 @@ if (command === 'init' || command === 'create' || command === 'new') {
 
         // Copy wasm bootloader files
         const binDir = path.join(__dirname, 'bin');
-        if (fs.existsSync(path.join(binDir, 'wasm_exec.js'))) {
-            fs.copyFileSync(path.join(binDir, 'wasm_exec.js'), path.join(publicPath, 'wasm_exec.js'));
-        }
         if (fs.existsSync(path.join(binDir, 'tin_wasm_engine.js'))) {
             fs.copyFileSync(path.join(binDir, 'tin_wasm_engine.js'), path.join(publicPath, 'tin_wasm_engine.js'));
+        }
+        if (fs.existsSync(path.join(binDir, 'tin-runtime.js'))) {
+            fs.copyFileSync(path.join(binDir, 'tin-runtime.js'), path.join(publicPath, 'tin-runtime.js'));
+        }
+        if (fs.existsSync(path.join(binDir, 'wasm_exec.js'))) {
+            fs.copyFileSync(path.join(binDir, 'wasm_exec.js'), path.join(publicPath, 'wasm_exec.js'));
         }
         if (fs.existsSync(path.join(binDir, 'tinui_engine.wasm'))) {
             fs.copyFileSync(path.join(binDir, 'tinui_engine.wasm'), path.join(publicPath, 'tinui_engine.wasm'));
@@ -206,6 +170,40 @@ if __name__ == "__main__":
 
         fs.writeFileSync(path.join(databasePath, '.gitkeep'), '');
         fs.writeFileSync(path.join(backendPath, '.gitkeep'), '');
+
+        const platform = os.platform();
+        let binaryName = 'tinui-linux';
+        if (platform === 'win32') binaryName = 'tinui-win.exe';
+        else if (platform === 'darwin') binaryName = 'tinui-macos';
+        const binPath = path.join(binDir, binaryName);
+
+        if (fs.existsSync(binPath)) {
+            spawnSync(binPath, ['compile', path.join(targetDir, 'main.tin')], { cwd: targetDir });
+            const generatedIR = path.join(targetDir, 'main.ir.json');
+            if (fs.existsSync(generatedIR)) {
+                fs.copyFileSync(generatedIR, path.join(publicPath, 'app.ir.json'));
+            }
+        }
+        if (!fs.existsSync(path.join(publicPath, 'app.ir.json'))) {
+            const starterIR = {
+                _tinpyui: { generated: true, compiler_version: "1.8.0", runtime_abi: 4 },
+                mutations: {},
+                nodes: [
+                    { op: "CREATE_NODE", id: 1, tag: "div" },
+                    { op: "SET_ATTRIBUTE", id: 1, key: "style", value: "display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; font-family: sans-serif;" },
+                    { op: "APPEND_CHILD", child: 1 },
+                    { op: "CREATE_NODE", id: 2, tag: "h1" },
+                    { op: "SET_TEXT", id: 2, value: path.basename(resolvedPath) },
+                    { op: "SET_ATTRIBUTE", id: 2, key: "style", value: "color: #22d3ee; margin-bottom: 8px;" },
+                    { op: "APPEND_CHILD", parent: 1, child: 2 },
+                    { op: "CREATE_NODE", id: 3, tag: "p" },
+                    { op: "SET_TEXT", id: 3, value: "Target: " + selected.title },
+                    { op: "SET_ATTRIBUTE", id: 3, key: "style", value: "color: #94a3b8;" },
+                    { op: "APPEND_CHILD", parent: 1, child: 3 }
+                ]
+            };
+            fs.writeFileSync(path.join(publicPath, 'app.ir.json'), JSON.stringify(starterIR, null, 2));
+        }
 
         console.log(`\n\x1b[1;32m✔ [TinPyUI Scaffold] Successfully created project '${path.basename(resolvedPath)}'!\x1b[0m\n`);
         console.log(`\x1b[1;97mNext steps:\x1b[0m`);

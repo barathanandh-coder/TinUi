@@ -72,45 +72,44 @@ class AOTCompiler:
     Delegates to the canonical Go compiler.
     """
 
-    def compile_tin_source(self, source_code: str) -> Dict[str, Any]:
-        """Parses .tin template by invoking the Go compiler and parsing the output JSON."""
+    def compile_py_source(self, source_code: str) -> Dict[str, Any]:
+        """Compiles pure Python TinPyUI code by invoking the Go compiler + py_compiler."""
         exe = find_tinui_executable()
-        
+
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
-            source_file = tmp_path / "temp.tin"
+            source_file = tmp_path / "main.py"
             source_file.write_text(source_code, encoding="utf-8")
-            
-            # The Go compiler creates app.ir.json on 'check' (wait, we verified 'check' sets output to app.ir.json)
-            # Actually, check doesn't guarantee writing output if it just verifies. Let's run compile instead.
-            # But Go's `main.go` doesn't have a `compile` command? Wait, let's look at `tinui compile`. 
-            # In `main.go:363`: `tinui compile <file.tin>` is listed. Let's check if it exists in main.go.
-            # `compile` command runs `compileFile(inputFile, outDir, outputFile, false)`
-            
+
+            env = dict(os.environ)
+            env["TINPYUI_PYTHON"] = sys.executable
+            pkg_src = str(Path(__file__).resolve().parent.parent.parent)
+            env["PYTHONPATH"] = pkg_src + os.pathsep + env.get("PYTHONPATH", "")
+
             result = subprocess.run(
-                [exe, "check", str(source_file)],
+                [exe, "compile", "-o", str(tmp_path / "app.ir.json"), str(source_file)],
                 cwd=tmpdir,
+                env=env,
                 capture_output=True,
-                text=True
+                text=True,
             )
-            
+
             if result.returncode != 0:
-                raise SyntaxError(f"TinPyUI Compilation Failed:\n{result.stdout}\n{result.stderr}")
-            
+                raise SyntaxError(f"TinPyUI Python Compilation Failed:\n{result.stdout}\n{result.stderr}")
+
             json_file = tmp_path / "app.ir.json"
             if not json_file.exists():
-                # Try finding any .ir.json file
                 ir_files = list(tmp_path.glob("*.ir.json"))
                 if ir_files:
                     json_file = ir_files[0]
                 else:
                     raise RuntimeError("Compiler succeeded but app.ir.json was not found.")
-                
+
             return json.loads(json_file.read_text(encoding="utf-8"))
 
     def compile_to_binary_matrix(self, source_code: str) -> bytes:
-        """Compiles source code directly into compact TINB binary data matrix."""
-        ir = self.compile_tin_source(source_code)
+        """Compiles Python source code directly into compact TINB binary data matrix."""
+        ir = self.compile_py_source(source_code)
         return encode_binary_ir(ir)
 
 
@@ -139,9 +138,14 @@ def build_aot_static_bundle(
     working_dir = entry_path.parent
     
     print(f"Delegating compilation to {exe}...")
+    env = dict(os.environ)
+    env["TINPYUI_PYTHON"] = sys.executable
+    pkg_src = str(Path(__file__).resolve().parent.parent.parent)
+    env["PYTHONPATH"] = pkg_src + os.pathsep + env.get("PYTHONPATH", "")
     result = subprocess.run(
-        [exe, "build", str(entry_path)],
+        [exe, "build", "-o", str(out_path), entry_path.name],
         cwd=working_dir,
+        env=env,
         capture_output=False, # Stream to stdout/stderr directly
         text=True
     )
@@ -151,8 +155,8 @@ def build_aot_static_bundle(
         
     default_dist = working_dir / "dist"
     
-    if str(default_dist.resolve()) != str(out_path.resolve()):
-        # Move files from default dist to the requested out_dir
+    if default_dist.exists() and str(default_dist.resolve()) != str(out_path.resolve()):
+        # Move files from default dist to the requested out_dir if needed
         for item in default_dist.iterdir():
             dest = out_path / item.name
             if dest.exists():

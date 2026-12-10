@@ -40,17 +40,20 @@ pub fn boot_tin_ui(ir_json: &str) -> Result<String, JsValue> {
 
     set_dynamic_mutations(blueprint.mutations);
 
-    // Inject engine CSS
-    if let Ok(style_el) = doc.create_element("style") {
-        style_el.set_inner_html(ENGINE_CSS);
-        if let Some(head) = doc.head() {
-            let _ = head.append_child(&style_el);
+    // Inject engine CSS if not already injected
+    if doc.get_element_by_id("tinui-engine-css").is_none() {
+        if let Ok(style_el) = doc.create_element("style") {
+            let _ = style_el.set_attribute("id", "tinui-engine-css");
+            style_el.set_inner_html(ENGINE_CSS);
+            if let Some(head) = doc.head() {
+                let _ = head.append_child(&style_el);
+            }
         }
     }
 
-    // Identify root container
+    // Identify root container and hydrate pre-rendered DOM
     let root_el = if let Some(r) = doc.get_element_by_id("tinui-root") {
-        r.set_inner_html("");
+        // Hydration: Do NOT clear inner HTML; preserve SSR/AOT elements
         r
     } else if let Some(b) = doc.body() {
         b.into()
@@ -126,6 +129,11 @@ pub fn tin_ui_reload_shader(canvas_id: &str, fragment_code: &str) -> bool {
     }
 }
 
+#[wasm_bindgen(js_name = TinUISetShaderUniform)]
+pub fn tin_ui_set_shader_uniform_js(canvas_id: &str, uniform_name: &str, value: f32) -> bool {
+    set_shader_uniform(canvas_id, uniform_name, value)
+}
+
 #[wasm_bindgen(js_name = TinUICompileShader)]
 pub fn tin_ui_compile_shader(fragment_code: &str) -> bool {
     let window = match web_sys::window() {
@@ -167,7 +175,8 @@ fn setup_event_delegation(doc: &Document) -> Result<(), JsValue> {
     let click_closure = Closure::wrap(Box::new(move |event: web_sys::MouseEvent| {
         if let Some(target) = event.target() {
             if let Ok(el) = target.dyn_into::<Element>() {
-                if let Some(action) = el.get_attribute("data-action") {
+                let action_el = el.closest("[data-action]").ok().flatten().unwrap_or(el);
+                if let Some(action) = action_el.get_attribute("data-action") {
                     let window = web_sys::window().unwrap();
                     let doc = window.document().unwrap();
 

@@ -211,7 +211,7 @@ class TestV17Features(unittest.TestCase):
         temp_dir = tempfile.mkdtemp(prefix="tinpyui_ios_test_")
         try:
             res = tin.export_ios(
-                target_file="index.tin",
+                target_file="main.py",
                 output_dir=temp_dir,
                 app_name="CyberVault",
                 bundle_id="com.tinpyui.cybervault",

@@ -42,7 +42,7 @@
       "type": "object",
       "properties": {
         "error_code": { "type": "string", "description": "Stable error code (e.g. TIN-0012)" },
-        "category": { "type": "string", "enum": ["syntax", "type", "abi", "link", "runtime", "security"] },
+        "category": { "type": "string", "enum": ["syntax", "type", "semantic", "abi", "link", "runtime", "security"] },
         "severity": { "type": "string", "enum": ["fatal", "error", "warning", "info", "hint"] },
         "file": { "type": "string", "description": "Relative path to file" },
         "line": { "type": "integer" },

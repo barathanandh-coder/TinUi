@@ -127,7 +127,7 @@ class SessionBindingGuard:
     def create_bound_session(self, user_id: str, client_ip: str = "127.0.0.1", bind_ip: bool = False) -> str:
         """Creates an Anti-Replay Session Token bound to Device Signature (optional IP binding)."""
         device_fp = Security.get_device_fingerprint()
-        raw_bind_str = f"{user_id}:{device_fp}:{client_ip if bind_ip else 'any'}:{time.time()}"
+        raw_bind_str = f"{user_id}:{device_fp}:{client_ip if bind_ip else 'any'}:{time.time()}:{os.urandom(16).hex()}"
         session_token = hashlib.sha256(raw_bind_str.encode()).hexdigest()
 
         import hmac

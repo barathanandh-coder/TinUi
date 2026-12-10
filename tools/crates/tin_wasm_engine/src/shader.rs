@@ -20,6 +20,8 @@ pub struct ShaderInstance {
     pub time_loc: Option<web_sys::WebGlUniformLocation>,
     pub res_loc: Option<web_sys::WebGlUniformLocation>,
     pub mouse_loc: Option<web_sys::WebGlUniformLocation>,
+    pub custom_uniforms: HashMap<String, f32>,
+    pub custom_uniform_locs: HashMap<String, web_sys::WebGlUniformLocation>,
     pub start_time: f64,
 }
 
@@ -147,6 +149,8 @@ pub fn init_webgl_shader(canvas: HtmlCanvasElement, fragment_code: &str) -> Resu
         time_loc,
         res_loc,
         mouse_loc,
+        custom_uniforms: HashMap::new(),
+        custom_uniform_locs: HashMap::new(),
         start_time,
     };
 
@@ -189,6 +193,12 @@ fn start_render_loop(key: String) {
                             let elapsed = ((perf.now() - inst.start_time) / 1000.0) as f32;
                             gl.uniform1f(Some(tl), elapsed);
                         }
+                    }
+                }
+
+                for (name, val) in &inst.custom_uniforms {
+                    if let Some(loc) = inst.custom_uniform_locs.get(name) {
+                        gl.uniform1f(Some(loc), *val);
                     }
                 }
 
@@ -247,6 +257,29 @@ pub fn reload_webgl_shader(canvas: &HtmlCanvasElement, fragment_code: &str) -> b
             inst.time_loc = gl.get_uniform_location(&inst.program, "u_time");
             inst.res_loc = gl.get_uniform_location(&inst.program, "u_resolution");
             inst.mouse_loc = gl.get_uniform_location(&inst.program, "u_mouse");
+            inst.custom_uniform_locs.clear();
+            for name in inst.custom_uniforms.keys() {
+                if let Some(loc) = gl.get_uniform_location(&inst.program, name) {
+                    inst.custom_uniform_locs.insert(name.clone(), loc);
+                }
+            }
+            true
+        } else {
+            false
+        }
+    })
+}
+
+pub fn set_shader_uniform(canvas_id: &str, name: &str, value: f32) -> bool {
+    ACTIVE_SHADERS.with(|shaders| {
+        let mut map = shaders.borrow_mut();
+        if let Some(inst) = map.get_mut(canvas_id) {
+            inst.custom_uniforms.insert(name.to_string(), value);
+            if !inst.custom_uniform_locs.contains_key(name) {
+                if let Some(loc) = inst.gl.get_uniform_location(&inst.program, name) {
+                    inst.custom_uniform_locs.insert(name.to_string(), loc);
+                }
+            }
             true
         } else {
             false

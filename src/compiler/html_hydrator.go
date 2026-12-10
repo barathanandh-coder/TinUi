@@ -105,6 +105,9 @@ func GenerateHydrationShell(blueprint IRBlueprint) string {
 				href := attrs["href"]
 				as := attrs["as"]
 				preloads = append(preloads, fmt.Sprintf("    <link rel=\"preload\" href=\"%s\" as=\"%s\">\n", href, as))
+			} else if attrs["rel"] == "stylesheet" {
+				href := attrs["href"]
+				preloads = append(preloads, fmt.Sprintf("    <link rel=\"stylesheet\" href=\"%s\">\n", href))
 			}
 		}
 	}
@@ -206,7 +209,7 @@ func renderTree(node *NodeTree, indentLevel int, attrs map[int]map[string]string
 	}
 
 	nodeAttrs := attrs[node.ID]
-	if node.Tag == "style" || nodeAttrs["rel"] == "preload" {
+	if node.Tag == "style" || nodeAttrs["rel"] == "preload" || nodeAttrs["rel"] == "stylesheet" {
 		return ""
 	}
 

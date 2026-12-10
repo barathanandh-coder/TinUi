@@ -10,12 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/tinui/tinui/src/agent"
 	"github.com/tinui/tinui/src/compiler"
 )
 
@@ -39,8 +39,8 @@ func main() {
 
 	arg1 := os.Args[1]
 
-	// 1. Direct file run shorthand: `tinui app.tin`
-	if len(os.Args) == 2 && strings.HasSuffix(arg1, ".tin") {
+	// 1. Direct file run shorthand: `tinui app.py`
+	if len(os.Args) == 2 && strings.HasSuffix(strings.ToLower(arg1), ".py") {
 		outDir := "public"
 		outputFile := filepath.Join("public", "app.ir.json")
 		os.MkdirAll(outDir, 0755)
@@ -54,11 +54,6 @@ func main() {
 	}
 
 	command := arg1
-	if command == "agent" {
-		agent.RunAgent(os.Args[2:])
-		return
-	}
-
 	if command == "init" {
 		targetName := ""
 		if len(os.Args) > 2 {
@@ -68,13 +63,12 @@ func main() {
 		return
 	}
 
-
 	if command == "doctor" {
 		fmt.Printf("\033[1;36mTinPyUI Diagnostics (v1.8.0)\033[0m\n")
 		fmt.Printf("---------------------------------\n")
 		fmt.Printf("Go Compiler Version: 1.8.0\n")
 		fmt.Printf("Platform: %s %s\n", runtime.GOOS, runtime.GOARCH)
-		
+
 		issues := 0
 		if len(EmbeddedEngineWasm) > 0 {
 			fmt.Printf("\033[1;32m✓ Core WASM Engine found embedded (%d bytes)\033[0m\n", len(EmbeddedEngineWasm))
@@ -82,7 +76,7 @@ func main() {
 			fmt.Printf("\033[1;33m✗ Core WASM Engine NOT found embedded. ABI mismatch likely.\033[0m\n")
 			issues++
 		}
-		
+
 		if issues == 0 {
 			fmt.Printf("\n\033[1;32mStatus: OK\033[0m\n")
 		} else {
@@ -116,16 +110,27 @@ func main() {
 	var hydrate bool
 	var isMobile bool
 	var inputFile string
+	var customOut string
 	if len(os.Args) > 2 {
-		for _, arg := range os.Args[2:] {
+		for i := 2; i < len(os.Args); i++ {
+			arg := os.Args[i]
 			if arg == "--hydrate" {
 				hydrate = true
 			} else if arg == "--mobile" || arg == "--android" || arg == "mobile" {
 				isMobile = true
+			} else if (arg == "-o" || arg == "--out-dir" || arg == "--output") && i+1 < len(os.Args) {
+				i++
+				customOut = os.Args[i]
+			} else if strings.HasPrefix(arg, "--out-dir=") {
+				customOut = strings.TrimPrefix(arg, "--out-dir=")
+			} else if strings.HasPrefix(arg, "-o=") {
+				customOut = strings.TrimPrefix(arg, "-o=")
+			} else if strings.HasPrefix(arg, "--output=") {
+				customOut = strings.TrimPrefix(arg, "--output=")
 			} else if !strings.HasPrefix(arg, "--") {
 				if arg == "mobile" {
 					isMobile = true
-				} else {
+				} else if inputFile == "" {
 					inputFile = arg
 				}
 			}
@@ -133,27 +138,27 @@ func main() {
 	}
 
 	if inputFile == "" {
-		for _, cand := range []string{"main.tin", "index.tin", "app.tin"} {
+		for _, cand := range []string{"main.py", "app.py", "index.py"} {
 			if _, err := os.Stat(cand); err == nil {
 				inputFile = cand
 				break
 			}
 		}
 		if inputFile == "" {
-			inputFile = "main.tin" // ultimate fallback
+			inputFile = "main.py" // ultimate fallback
 		}
 	}
 
 	if (command == "export" || command == "build") && isMobile {
 		if inputFile == "" {
-			for _, cand := range []string{"main.tin", "index.tin", "app.tin", "main.py"} {
+			for _, cand := range []string{"main.py", "app.py", "index.py"} {
 				if _, err := os.Stat(cand); err == nil {
 					inputFile = cand
 					break
 				}
 			}
 			if inputFile == "" {
-				inputFile = "main.tin"
+				inputFile = "main.py"
 			}
 		}
 		exportMobileProject(inputFile)
@@ -183,8 +188,14 @@ func main() {
 	}
 
 	outDir := filepath.Dir(outputFile)
-	if outDir != "" && outDir != "." {
-		os.MkdirAll(outDir, 0755)
+	if customOut != "" {
+		if strings.HasSuffix(customOut, ".json") {
+			outputFile = customOut
+			outDir = filepath.Dir(outputFile)
+		} else {
+			outDir = customOut
+			outputFile = filepath.Join(outDir, "app.ir.json")
+		}
 	}
 
 	if command == "dev" || command == "run" {
@@ -198,7 +209,7 @@ func main() {
 
 	if command == "check" {
 		fmt.Printf("\033[1;36m[TinPyUI] Running syntax validation...\033[0m\n")
-		success := compileFile(inputFile, outDir, outputFile, false)
+		success := compileFile(inputFile, "", "", false)
 		if success {
 			fmt.Printf("\033[1;32m✓ %s is structurally valid.\033[0m\n", inputFile)
 		} else {
@@ -207,8 +218,6 @@ func main() {
 		}
 		return
 	}
-
-
 
 	if command == "desktop" {
 		outDir = "."
@@ -220,11 +229,14 @@ func main() {
 
 	if command == "build" {
 		hydrate = true
-		if outDir == "" || outDir == "." {
+		if customOut == "" && (outDir == "" || outDir == ".") {
 			outDir = "dist"
 			outputFile = filepath.Join("dist", "app.ir.json")
-			os.MkdirAll(outDir, 0755)
 		}
+	}
+
+	if outDir != "" && outDir != "." {
+		os.MkdirAll(outDir, 0755)
 	}
 
 	success := compileFile(inputFile, outDir, outputFile, hydrate)
@@ -263,48 +275,14 @@ func exportMobileProject(inputFile string) {
 	}
 }
 
-
-
-
 func compileFile(inputFile, outDir, outputFile string, hydrate bool) bool {
-	sourceBytes, err := os.ReadFile(inputFile)
-	if err != nil {
-		fmt.Printf("[Error] Error reading file %s: %v\n", inputFile, err)
+	if !strings.HasSuffix(strings.ToLower(inputFile), ".py") {
+		fmt.Printf("[Error] Unsupported file %s: TinPyUI compiles pure Python (.py) entry files.\n", inputFile)
 		return false
 	}
-	sourceCode := string(sourceBytes) + "\n"
-
-	// Also scan and append all scene components from scenes/ directory
-	scenesDir := "scenes"
-	inputDir := filepath.Dir(inputFile)
-	if inputDir != "" && inputDir != "." {
-		if _, err := os.Stat(filepath.Join(inputDir, "scenes")); err == nil {
-			scenesDir = filepath.Join(inputDir, "scenes")
-		}
-	}
-	if _, err := os.Stat(scenesDir); err == nil {
-		filepath.Walk(scenesDir, func(path string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() && strings.HasSuffix(path, ".tin") {
-				if b, readErr := os.ReadFile(path); readErr == nil {
-					sourceCode += string(b) + "\n"
-				}
-			}
-			return nil
-		})
-	}
-
 	fmt.Printf("Compiling %s...\n", inputFile)
-
-	lexer := compiler.NewLexer(sourceCode)
-	parser := compiler.NewParser(lexer)
-
-	astRoots := parser.Parse()
-
-	if len(parser.Errors) > 0 {
-		fmt.Println("\x1b[1;31m[Error] Syntax Errors found:\x1b[0m")
-		for _, msg := range parser.Errors {
-			fmt.Printf("  \x1b[31m✗\x1b[0m \x1b[33m%s\x1b[0m\n", msg)
-		}
+	astRoots, ok := compilePythonFile(inputFile)
+	if !ok {
 		return false
 	}
 
@@ -317,24 +295,24 @@ func compileFile(inputFile, outDir, outputFile string, hydrate bool) bool {
 		return false
 	}
 
-	err = os.WriteFile(outputFile, irJSON, 0644)
-	if err != nil {
-		fmt.Printf("[Error] Error writing output file: %v\n", err)
-		return false
-	}
-	_ = os.WriteFile("app.ir.json", irJSON, 0644)
-	_ = os.MkdirAll("public", 0755)
-	_ = os.WriteFile(filepath.Join("public", "app.ir.json"), irJSON, 0644)
+	if outputFile != "" && outputFile != os.DevNull {
+		if outDir != "" && outDir != "." {
+			_ = os.MkdirAll(outDir, 0755)
+		}
+		err = os.WriteFile(outputFile, irJSON, 0644)
+		if err != nil {
+			fmt.Printf("[Error] Error writing output file: %v\n", err)
+			return false
+		}
 
-	binIR, binErr := compiler.EncodeBinaryIR(instructions.Nodes)
-	if binErr == nil {
-		binOut := strings.TrimSuffix(outputFile, ".json") + ".bin"
-		_ = os.WriteFile(binOut, binIR, 0644)
-		_ = os.WriteFile("app.ir.bin", binIR, 0644)
-		_ = os.WriteFile(filepath.Join("public", "app.ir.bin"), binIR, 0644)
+		binIR, binErr := compiler.EncodeBinaryIR(instructions.Nodes)
+		if binErr == nil {
+			binOut := strings.TrimSuffix(outputFile, ".json") + ".bin"
+			_ = os.WriteFile(binOut, binIR, 0644)
+		}
 	}
 
-	if hydrate {
+	if hydrate && outDir != "" {
 		htmlShell := compiler.GenerateHydrationShell(instructions)
 		htmlOutputFile := filepath.Join(outDir, "index.html")
 		err = os.WriteFile(htmlOutputFile, []byte(htmlShell), 0644)
@@ -357,28 +335,107 @@ func compileFile(inputFile, outDir, outputFile string, hydrate bool) bool {
 		}
 
 		ensureWasmAssets(outDir)
+		for _, cand := range []string{filepath.Join("public", "assets"), "assets"} {
+			if info, err := os.Stat(cand); err == nil && info.IsDir() {
+				dest := filepath.Join(outDir, "assets")
+				if filepath.Clean(cand) != filepath.Clean(dest) {
+					_ = copyDir(cand, dest)
+				}
+				break
+			}
+		}
 		fmt.Printf("Success! Copied WebAssembly assets to: %s\n", outDir)
+	}
+
+	if outputFile != "" {
+		fmt.Printf("Success! Generated Intermediate Representation at: %s\n", outputFile)
 	}
 
 	fmt.Printf("Success! Generated Intermediate Representation at: %s\n", outputFile)
 	return true
 }
 
+func findPythonBinary() string {
+	if custom := os.Getenv("TINPYUI_PYTHON"); custom != "" {
+		if _, err := os.Stat(custom); err == nil {
+			return custom
+		}
+	}
+	var candidates []string
+	for _, name := range []string{"python3", "python"} {
+		if p, err := exec.LookPath(name); err == nil {
+			candidates = append(candidates, p)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
+			if matches, err := filepath.Glob(filepath.Join(localApp, "Programs", "Python", "Python3*", "python.exe")); err == nil {
+				candidates = append(candidates, matches...)
+			}
+		}
+	}
+	for _, cand := range candidates {
+		cmd := exec.Command(cand, "--version")
+		if err := cmd.Run(); err == nil {
+			return cand
+		}
+	}
+	return "python"
+}
+
+func compilePythonFile(inputFile string) ([]*compiler.Component, bool) {
+	pyBin := findPythonBinary()
+	cmd := exec.Command(pyBin, "-m", "tinpyui.core.py_compiler", "--emit-ast", inputFile)
+
+	var pyPaths []string
+	if _, err := os.Stat(filepath.Join("src", "tinpyui")); err == nil {
+		if absSrc, err := filepath.Abs("src"); err == nil {
+			pyPaths = append(pyPaths, absSrc)
+		}
+	}
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		candSrc := filepath.Join(exeDir, "src")
+		if _, err := os.Stat(filepath.Join(candSrc, "tinpyui")); err == nil {
+			pyPaths = append(pyPaths, candSrc)
+		}
+	}
+	if existing := os.Getenv("PYTHONPATH"); existing != "" {
+		pyPaths = append(pyPaths, existing)
+	}
+	if len(pyPaths) > 0 {
+		cmd.Env = append(os.Environ(), "PYTHONPATH="+strings.Join(pyPaths, string(filepath.ListSeparator)))
+	}
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		fmt.Printf("\x1b[1;31m[Error] Python compilation failed for %s:\x1b[0m\n%s\n", inputFile, string(out))
+		return nil, false
+	}
+
+	components, err := compiler.ParsePythonASTJSON(out)
+	if err != nil {
+		fmt.Printf("\x1b[1;31m[Error] Failed to parse Python AST output:\x1b[0m %v\n", err)
+		return nil, false
+	}
+	return components, true
+}
+
 func printUsage() {
 	fmt.Println("\n\033[1;36m+==============================================================================+\033[0m")
-	fmt.Println("\033[1;36m|   \033[1;97m[*] TinUI v1.8.0 — Zero-Dependency Embedded Engine CLI\033[1;36m                     |\033[0m")
+	fmt.Println("\033[1;36m|   \033[1;97m[*] TinPyUI v1.8.0 — Zero-Dependency Python UI Engine CLI\033[1;36m                  |\033[0m")
 	fmt.Println("\033[1;36m+==============================================================================+\033[0m")
 	fmt.Println("\n\033[1;97m⚡ Instant 1-Step Execution:\033[0m")
-	fmt.Println("  \033[1;32mtinui <file.tin>\033[0m              \033[90m# Run file immediately in live dev server\033[0m")
-	fmt.Println("  \033[1;32mtinui run <file.tin>\033[0m          \033[90m# Run application dev server\033[0m")
-	fmt.Println("  \033[1;32mtinui desktop <file.tin>\033[0m      \033[90m# Launch as Native Desktop Window\033[0m")
+	fmt.Println("  \033[1;32mtinui <file.py>\033[0m               \033[90m# Run Python app in live dev server\033[0m")
+	fmt.Println("  \033[1;32mtinui run <file.py>\033[0m           \033[90m# Run application dev server\033[0m")
+	fmt.Println("  \033[1;32mtinui desktop <file.py>\033[0m       \033[90m# Launch as Native Desktop Window\033[0m")
 	fmt.Println("\n\033[1;97m🛠️ Compilation & Production:\033[0m")
-	fmt.Println("  \033[1;36mtinui compile <file.tin>\033[0m      \033[90m# Fast compile to IR JSON AST\033[0m")
-	fmt.Println("  \033[1;36mtinui build <file.tin>\033[0m        \033[90m# Build standalone production bundle (HTML + WASM)\033[0m")
+	fmt.Println("  \033[1;36mtinui compile <file.py>\033[0m       \033[90m# Fast compile to IR JSON AST\033[0m")
+	fmt.Println("  \033[1;36mtinui build <file.py>\033[0m         \033[90m# Build standalone production bundle (HTML + WASM)\033[0m")
 	fmt.Println("  \033[1;36mtinui build --mobile <file>\033[0m   \033[90m# Export Android Gradle project & build APK\033[0m")
 	fmt.Println("  \033[1;36mtinui export mobile <file>\033[0m    \033[90m# Standalone Native Mobile Export Pipeline\033[0m")
-	fmt.Println("  \033[1;36mtinui init [project-name]\033[0m     \033[90m# Scaffold fresh project architecture\033[0m")
-	fmt.Println("  \033[1;36mtinui check <file.tin>\033[0m        \033[90m# Statically analyze and validate syntax\033[0m")
+	fmt.Println("  \033[1;36mtinui init [project-name]\033[0m     \033[90m# Scaffold fresh Python project\033[0m")
+	fmt.Println("  \033[1;36mtinui check <file.py>\033[0m         \033[90m# Statically analyze and validate Python UI\033[0m")
 	fmt.Println("  \033[1;36mtinui doctor\033[0m                  \033[90m# Run environment diagnostics and ABI check\033[0m")
 	fmt.Println("  \033[1;36mtinui context\033[0m                 \033[90m# Provide high-level architecture and context\033[0m")
 	fmt.Println("  \033[1;36mtinui schema\033[0m                  \033[90m# Output schema definitions for TinPyUI IR\033[0m")
@@ -450,40 +507,17 @@ func initProject(inputName string) {
 
 	fmt.Printf("\n\033[1;32m[+] Initializing fresh TinPyUI v1.8.0 project in: %s...\033[0m\n", projectName)
 	os.MkdirAll(projectName, 0755)
-	os.MkdirAll(filepath.Join(projectName, "src"), 0755)
-	os.MkdirAll(filepath.Join(projectName, "public"), 0755)
-	os.MkdirAll(filepath.Join(projectName, "scenes"), 0755)
+	os.MkdirAll(filepath.Join(projectName, "public", "assets"), 0755)
 	os.MkdirAll(filepath.Join(projectName, "shaders"), 0755)
 	os.MkdirAll(filepath.Join(projectName, "database"), 0755)
 	os.MkdirAll(filepath.Join(projectName, "backend"), 0755)
-
-	mainTinContent := fmt.Sprintf(`component Main():
-    AnimatedBackground(effect="quantum-vortex", primaryColor="neon-purple", secondaryColor="neon-cyan"):
-        Navbar(padding=20, blur=true):
-            Row(align="center", justify="space-between", width="full"):
-                Row(align="center", gap=10):
-                    Text(text="%s (%s)", color="neon-cyan", weight="bold")
-                Row(gap=30, color="white"):
-                    NavLink(text="Dashboard", href="/")
-                    NavLink(text="Documentation", href="/docs")
-        Section(align="center", paddingY=80, maxWidth=800, justify="center"):
-            GradientText(text="%s", gradient=["neon-cyan", "neon-purple"], size="hero")
-            Text(text="Target: %s", size="large", color="white", weight="bold", marginTop=20)
-            Text(text="Hardware-Accelerated UI Engine with Pythonic Indentation DSL.", color="muted", marginTop=10)
-            Row(gap=20, align="center", justify="center", marginTop=40):
-                Button(text="Get Started", variant="solid", glow="neon-cyan", radius="pill")
-                Button(text="⚡ Spring Physics", variant="outline", glow="neon-purple", radius="pill")
-`, projectName, devTitle, projectName, devTitle)
-	_ = os.WriteFile(filepath.Join(projectName, "index.tin"), []byte(mainTinContent), 0644)
-	_ = os.WriteFile(filepath.Join(projectName, "src", "index.tin"), []byte(mainTinContent), 0644)
-	_ = os.WriteFile(filepath.Join(projectName, "main.tin"), []byte(mainTinContent), 0644)
 
 	configStr := fmt.Sprintf(`{
   "name": "%s",
   "version": "1.0.0",
   "targetDevice": "%s",
   "compilerSettings": {
-    "entry": "index.tin",
+    "entry": "main.py",
     "output": "dist/app.ir.json"
   }
 }`, projectName, devSlug)
@@ -491,26 +525,21 @@ func initProject(inputName string) {
 
 	mainPy := fmt.Sprintf(`import tinpyui as tin
 
-class App(tin.App):
-    def __init__(self):
-        super().__init__(title="%s — %s", width=1280, height=820)
-        self.count = tin.Signal(0)
+app = tin.App(title="%s — %s", width=1280, height=820)
+count = tin.Signal(0)
 
-    def build(self):
-        with tin.LayoutWindow(title="%s") as root:
-            with tin.Column(width="full", padding=24, gap=16):
-                tin.GradientText("🚀 %s", gradient=["neon-cyan", "neon-purple"], size="hero")
-                tin.Badge("Target: %s", variant="neon-cyan")
-                tin.Text(text=lambda: f"Reactive Counter: {self.count.value}", color="white")
-                with tin.Row(gap=12):
-                    tin.Button("Increment Counter", on_click=lambda: self.count.set(self.count.value + 1))
-                    tin.Button("📳 Haptic Pulse", on_click=lambda: tin.haptics.vibrate(60))
-        return root
+with app:
+    with tin.Container(width="full", class_="min-h-screen p-8 bg-slate-950 text-white"):
+        tin.GradientText("%s", gradient=["neon-cyan", "neon-purple"], size="hero")
+        tin.Badge("Target: %s", variant="neon-cyan")
+        tin.Text(text="Reactive Counter: {count}", color="neon-cyan")
+        with tin.Row(gap=12, class_="mt-4"):
+            tin.Button("Increment Counter", variant="neon-cyan", on_click=lambda: count.set(count.value + 1))
+            tin.Button("Reset", variant="outline", on_click=lambda: count.set(0))
 
 if __name__ == "__main__":
-    app = App()
-    app.run(prompt_target=True)
-`, projectName, devTitle, projectName, projectName, devTitle)
+    app.run()
+`, projectName, devTitle, projectName, devTitle)
 	_ = os.WriteFile(filepath.Join(projectName, "main.py"), []byte(mainPy), 0644)
 	_ = os.WriteFile(filepath.Join(projectName, "backend", ".gitkeep"), []byte(""), 0644)
 	_ = os.WriteFile(filepath.Join(projectName, "database", ".gitkeep"), []byte(""), 0644)
@@ -520,8 +549,9 @@ if __name__ == "__main__":
 	fmt.Printf("\n\033[1;32m✔ [TinPyUI Scaffold] Successfully created project '%s'!\033[0m\n\n", projectName)
 	fmt.Printf("\033[1;97mNext steps:\033[0m\n")
 	fmt.Printf("  \033[1;36mcd %s\033[0m\n", projectName)
-	fmt.Printf("  \033[1;36mtinui index.tin\033[0m      \033[90m# Run instantly with live hot reload\033[0m\n")
-	fmt.Printf("  \033[1;36mpython main.py\033[0m       \033[90m# Run native desktop app (120 FPS)\033[0m\n\n")
+	fmt.Printf("  \033[1;36mtinui build main.py -o dist\033[0m   \033[90m# Build pure Python WebAssembly bundle\033[0m\n")
+	fmt.Printf("  \033[1;36mtinui main.py\033[0m                 \033[90m# Run live web dev server\033[0m\n")
+	fmt.Printf("  \033[1;36mpython main.py\033[0m                \033[90m# Run native desktop app\033[0m\n\n")
 }
 
 // ============================================================================
@@ -537,6 +567,21 @@ func startDevServer(inputFile, outDir, outputFile string, hydrate bool) {
 	var reloadChannels []chan struct{}
 	var chanMutex sync.Mutex
 
+	type sseClient chan string
+	var sseClients = make(map[sseClient]bool)
+	var sseMutex sync.Mutex
+
+	broadcastSSE := func(msg string) {
+		sseMutex.Lock()
+		for ch := range sseClients {
+			select {
+			case ch <- msg:
+			default:
+			}
+		}
+		sseMutex.Unlock()
+	}
+
 	notifyReload := func() {
 		chanMutex.Lock()
 		for _, ch := range reloadChannels {
@@ -551,8 +596,12 @@ func startDevServer(inputFile, outDir, outputFile string, hydrate bool) {
 
 	go func() {
 		var lastMod time.Time
+		var lastSource string
 		if stat, err := os.Stat(inputFile); err == nil {
 			lastMod = stat.ModTime()
+			if data, rErr := os.ReadFile(inputFile); rErr == nil {
+				lastSource = string(data)
+			}
 		}
 
 		for {
@@ -561,8 +610,24 @@ func startDevServer(inputFile, outDir, outputFile string, hydrate bool) {
 			if err == nil {
 				if stat.ModTime().After(lastMod) {
 					lastMod = stat.ModTime()
-					fmt.Println("\n\033[1;36m[Dev Server] File change detected, recompiling in-memory...\033[0m")
+					newSourceBytes, rErr := os.ReadFile(inputFile)
+					var patches []HMRPatch
+					if rErr == nil {
+						newSource := string(newSourceBytes)
+						patches = computeHMRDiff(lastSource, newSource)
+						lastSource = newSource
+					}
+					fmt.Println("\n\033[1;36m[Dev Server] File change detected, compiling fine-grained HMR diff...\033[0m")
 					if compileFile(inputFile, outDir, outputFile, hydrate) {
+						if len(patches) > 0 {
+							for _, p := range patches {
+								if pBytes, err := json.Marshal(p); err == nil {
+									broadcastSSE(string(pBytes))
+								}
+							}
+						} else {
+							broadcastSSE(`{"type": "reload_ir"}`)
+						}
 						notifyReload()
 					}
 				}
@@ -659,10 +724,197 @@ func startDevServer(inputFile, outDir, outputFile string, hydrate bool) {
 		}
 	})
 
+	http.HandleFunc("/__tin_live_reload", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+			return
+		}
+
+		clientChan := make(sseClient, 16)
+		sseMutex.Lock()
+		sseClients[clientChan] = true
+		sseMutex.Unlock()
+
+		fmt.Fprintf(w, "data: {\"type\": \"connected\"}\n\n")
+		flusher.Flush()
+
+		defer func() {
+			sseMutex.Lock()
+			delete(sseClients, clientChan)
+			sseMutex.Unlock()
+		}()
+
+		notify := r.Context().Done()
+		for {
+			select {
+			case <-notify:
+				return
+			case msg := <-clientChan:
+				fmt.Fprintf(w, "data: %s\n\n", msg)
+				flusher.Flush()
+			}
+		}
+	})
+
 	err := http.ListenAndServe(":3000", nil)
 	if err != nil {
 		fmt.Printf("[Error] Failed to start dev server: %v\n", err)
 	}
+}
+
+// ============================================================================
+// FINE-GRAINED HMR DIFFING ENGINE
+// ============================================================================
+
+type HMRPatch struct {
+	Type   string `json:"type"`
+	Action string `json:"action,omitempty"`
+	NodeID int    `json:"node_id,omitempty"`
+	Target string `json:"target,omitempty"`
+	Param  string `json:"param,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Value  string `json:"value,omitempty"`
+}
+
+type hmrLineInfo struct {
+	indent int
+	tag    string
+	props  map[string]string
+}
+
+var hmrLineRegex = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\((.*)\))?`)
+var hmrPropRegex = regexp.MustCompile(`([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,)]+))`)
+
+func parseHMRLine(raw string) *hmrLineInfo {
+	clean := strings.Split(raw, "#")[0]
+	clean = strings.TrimRight(clean, " \t\r\n")
+	if strings.TrimSpace(clean) == "" {
+		return nil
+	}
+	indent := len(clean) - len(strings.TrimLeft(clean, " "))
+	m := hmrLineRegex.FindStringSubmatch(clean)
+	if len(m) < 2 {
+		return nil
+	}
+	tag := m[1]
+	propStr := ""
+	if len(m) > 2 {
+		propStr = m[2]
+	}
+
+	props := make(map[string]string)
+	for _, match := range hmrPropRegex.FindAllStringSubmatch(propStr, -1) {
+		k := match[1]
+		v := ""
+		if match[2] != "" {
+			v = match[2]
+		} else if match[3] != "" {
+			v = match[3]
+		} else if len(match) > 4 {
+			v = match[4]
+		}
+		props[k] = v
+	}
+
+	return &hmrLineInfo{indent: indent, tag: tag, props: props}
+}
+
+func computeHMRDiff(oldSource, newSource string) []HMRPatch {
+	oldRaw := strings.Split(oldSource, "\n")
+	newRaw := strings.Split(newSource, "\n")
+
+	var oldLines, newLines []string
+	for _, l := range oldRaw {
+		trimmed := strings.TrimSpace(l)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			oldLines = append(oldLines, l)
+		}
+	}
+	for _, l := range newRaw {
+		trimmed := strings.TrimSpace(l)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			newLines = append(newLines, l)
+		}
+	}
+
+	if len(oldLines) != len(newLines) {
+		return []HMRPatch{{Type: "reload_ir"}}
+	}
+
+	var patches []HMRPatch
+	nodeCounter := 1
+
+	for i := 0; i < len(oldLines); i++ {
+		pOld := parseHMRLine(oldLines[i])
+		pNew := parseHMRLine(newLines[i])
+
+		if pOld == nil || pNew == nil {
+			continue
+		}
+		if pOld.tag == "component" || pNew.tag == "component" {
+			continue
+		}
+
+		nodeID := nodeCounter
+		nodeCounter++
+
+		if pOld.tag != pNew.tag || pOld.indent != pNew.indent {
+			return []HMRPatch{{Type: "reload_ir"}}
+		}
+
+		// Shader uniform changes
+		if pNew.tag == "ShaderLayer" || pNew.tag == "WebGLCanvas" || pNew.tag == "AnimatedBackground" {
+			for _, uniformKey := range []string{"speed", "intensity", "effect", "primaryColor", "secondaryColor"} {
+				if pOld.props[uniformKey] != pNew.props[uniformKey] {
+					patches = append(patches, HMRPatch{
+						Type:   "reload_shader",
+						NodeID: nodeID,
+						Target: "shader-canvas",
+						Param:  uniformKey,
+						Value:  pNew.props[uniformKey],
+					})
+				}
+			}
+		}
+
+		// Text changes
+		if pOld.props["text"] != pNew.props["text"] {
+			patches = append(patches, HMRPatch{
+				Type:   "patch_node",
+				Action: "SET_TEXT",
+				NodeID: nodeID,
+				Value:  pNew.props["text"],
+			})
+		}
+
+		// Attribute changes
+		for k, v := range pNew.props {
+			if k != "text" && pOld.props[k] != v {
+				keyName := k
+				if keyName == "class_" {
+					keyName = "class"
+				}
+				patches = append(patches, HMRPatch{
+					Type:   "patch_node",
+					Action: "SET_ATTRIBUTE",
+					NodeID: nodeID,
+					Key:    keyName,
+					Value:  v,
+				})
+			}
+		}
+	}
+
+	if len(patches) == 0 {
+		return []HMRPatch{{Type: "reload_ir"}}
+	}
+	return patches
 }
 
 func ensureWasmAssets(outDir string) {
@@ -673,24 +925,32 @@ func ensureWasmAssets(outDir string) {
 	tinRuntimeDest := filepath.Join(outDir, "tin-runtime.js")
 	tinWasmEngineDest := filepath.Join(outDir, "tin_wasm_engine.js")
 
-	if _, err := os.Stat(tinWasmEngineDest); os.IsNotExist(err) && len(EmbeddedTinWasmEngineJS) > 0 {
+	if len(EmbeddedTinWasmEngineJS) > 0 {
 		_ = os.WriteFile(tinWasmEngineDest, EmbeddedTinWasmEngineJS, 0644)
+	} else if _, err := os.Stat("src/runtime/js/tin_wasm_engine.js"); err == nil {
+		_ = copyFile("src/runtime/js/tin_wasm_engine.js", tinWasmEngineDest)
 	}
-	if _, err := os.Stat(wasmExecDest); os.IsNotExist(err) && len(EmbeddedWasmExecJS) > 0 {
+
+	if len(EmbeddedWasmExecJS) > 0 {
 		_ = os.WriteFile(wasmExecDest, EmbeddedWasmExecJS, 0644)
+	} else if _, err := os.Stat("src/runtime/js/wasm_exec.js"); err == nil {
+		_ = copyFile("src/runtime/js/wasm_exec.js", wasmExecDest)
 	}
-	if _, err := os.Stat(tinuiWasmDest); os.IsNotExist(err) && len(EmbeddedEngineWasm) > 0 {
+
+	if len(EmbeddedEngineWasm) > 0 {
 		_ = os.WriteFile(tinuiWasmDest, EmbeddedEngineWasm, 0644)
-	}
-	if _, err := os.Stat(appWasmDest); os.IsNotExist(err) && len(EmbeddedEngineWasm) > 0 {
 		_ = os.WriteFile(appWasmDest, EmbeddedEngineWasm, 0644)
+	} else if _, err := os.Stat("src/runtime/js/tinui_engine.wasm"); err == nil {
+		_ = copyFile("src/runtime/js/tinui_engine.wasm", tinuiWasmDest)
+		_ = copyFile("src/runtime/js/tinui_engine.wasm", appWasmDest)
 	}
-	if _, err := os.Stat(tinRuntimeDest); os.IsNotExist(err) {
-		if len(EmbeddedTinRuntimeJS) > 0 {
-			_ = os.WriteFile(tinRuntimeDest, EmbeddedTinRuntimeJS, 0644)
-		} else {
-			_ = os.WriteFile(tinRuntimeDest, []byte(DefaultTinRuntimeJS), 0644)
-		}
+
+	if len(EmbeddedTinRuntimeJS) > 0 {
+		_ = os.WriteFile(tinRuntimeDest, EmbeddedTinRuntimeJS, 0644)
+	} else if _, err := os.Stat("src/runtime/js/tin-runtime.js"); err == nil {
+		_ = copyFile("src/runtime/js/tin-runtime.js", tinRuntimeDest)
+	} else {
+		_ = os.WriteFile(tinRuntimeDest, []byte(DefaultTinRuntimeJS), 0644)
 	}
 }
 
@@ -701,6 +961,23 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return os.WriteFile(dst, data, 0644)
+}
+
+func copyDir(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		return copyFile(path, target)
+	})
 }
 
 // ============================================================================
@@ -874,22 +1151,7 @@ const DefaultTinRuntimeJS = `// tin-runtime.js — TinPyUI v1.8.0 Runtime with D
         }
     });
 
-    const go = new Go();
     const _tinWasmSources = ["tinui_engine.wasm", "app.wasm", "/tinui_engine.wasm", "/app.wasm"];
-    let _tinWasmPromise = null;
-    for (const src of _tinWasmSources) {
-        if (!_tinWasmPromise) {
-            _tinWasmPromise = fetch(src).then(res => {
-                if (!res.ok) throw new Error("HTTP " + res.status + " fetching " + src);
-                return res;
-            });
-        } else {
-            _tinWasmPromise = _tinWasmPromise.catch(() => fetch(src).then(res => {
-                if (!res.ok) throw new Error("HTTP " + res.status + " fetching " + src);
-                return res;
-            }));
-        }
-    }
 
     async function _loadIR() {
         const irCandidates = ['app.ir.json', 'main.ir.json', 'index.ir.json', '/app.ir.json', '/main.ir.json', '/index.ir.json'];
@@ -959,10 +1221,4 @@ const DefaultTinRuntimeJS = `// tin-runtime.js — TinPyUI v1.8.0 Runtime with D
         bootEngine();
     }
 })();
-`
-
-const DefaultStarterTin = `component Main():
-    Section(paddingY = 64, align = "center", justify = "center", minHeight = "screen"):
-        Heading(text = "Hello from TinPyUI", color = "neon-cyan", size = "h1")
-        Text(text = "Edit main.tin to get started.", color = "muted", marginTop = 24)
 `

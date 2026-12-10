@@ -40,17 +40,26 @@ pub fn set_dynamic_mutations(mutations: HashMap<String, Vec<Instruction>>) {
 pub fn execute_instruction(inst: &Instruction, doc: &Document, scope: Option<&HashMap<String, String>>) {
     match inst.op.as_str() {
         "CREATE_NODE" => {
-            let tag = inst.tag.as_deref().unwrap_or("div");
-            if let Ok(el) = doc.create_element(tag) {
-                if let Some(id) = inst.id {
-                    let _ = el.set_attribute("id", &format!("tin-node-{}", id));
-                    if inst.is_hidden {
-                        if let Ok(html_el) = el.clone().dyn_into::<HtmlElement>() {
-                            let _ = html_el.style().set_property("display", "none");
-                        }
+            if let Some(id) = inst.id {
+                let node_id_str = format!("tin-node-{}", id);
+                let el = if let Some(existing) = doc.get_element_by_id(&node_id_str) {
+                    existing
+                } else {
+                    let tag = inst.tag.as_deref().unwrap_or("div");
+                    if let Ok(new_el) = doc.create_element(tag) {
+                        let _ = new_el.set_attribute("id", &node_id_str);
+                        new_el
+                    } else {
+                        return;
                     }
-                    set_dom_node(id, el);
+                };
+
+                if inst.is_hidden {
+                    if let Ok(html_el) = el.clone().dyn_into::<HtmlElement>() {
+                        let _ = html_el.style().set_property("display", "none");
+                    }
                 }
+                set_dom_node(id, el);
             }
         }
         "DECLARE_STATE" => {
@@ -118,7 +127,9 @@ pub fn execute_instruction(inst: &Instruction, doc: &Document, scope: Option<&Ha
         "APPEND_CHILD" => {
             if let (Some(parent_id), Some(child_id)) = (inst.parent, inst.child) {
                 if let (Some(parent_el), Some(child_el)) = (get_dom_node(parent_id), get_dom_node(child_id)) {
-                    let _ = parent_el.append_child(&child_el);
+                    if child_el.parent_element().as_ref() != Some(&parent_el) {
+                        let _ = parent_el.append_child(&child_el);
+                    }
                 }
             }
         }
@@ -157,34 +168,43 @@ pub fn execute_instruction(inst: &Instruction, doc: &Document, scope: Option<&Ha
             if let (Some(id), Some(parent_id), Some(state_key), Some(op), Some(cmp)) = 
                 (inst.id, inst.parent, &inst.state_key, &inst.operator, &inst.compare_val) 
             {
-                if let Ok(anchor) = doc.create_element("div") {
-                    let _ = anchor.set_attribute("style", "display: contents;");
-                    set_dom_node(id, anchor.clone());
-
+                let node_id_str = format!("tin-node-{}", id);
+                let anchor = if let Some(existing) = doc.get_element_by_id(&node_id_str) {
+                    existing
+                } else if let Ok(new_anchor) = doc.create_element("div") {
+                    let _ = new_anchor.set_attribute("id", &node_id_str);
+                    let _ = new_anchor.set_attribute("style", "display: contents;");
                     if let Some(parent_el) = get_dom_node(parent_id) {
-                        let _ = parent_el.append_child(&anchor);
+                        if new_anchor.parent_element().as_ref() != Some(&parent_el) {
+                            let _ = parent_el.append_child(&new_anchor);
+                        }
                     }
+                    new_anchor
+                } else {
+                    return;
+                };
 
-                    let initial_bool = eval_condition(state_key, op, cmp);
-                    let binding = ConditionalBinding {
-                        state_key: state_key.clone(),
-                        operator: op.clone(),
-                        compare_val: cmp.clone(),
-                        true_branch: inst.true_branch.clone(),
-                        false_branch: inst.false_branch.clone(),
-                        current_bool: initial_bool,
-                    };
+                set_dom_node(id, anchor.clone());
 
-                    CONDITIONAL_BINDINGS.with(|cb| {
-                        cb.borrow_mut().insert(id, binding);
-                    });
+                let initial_bool = eval_condition(state_key, op, cmp);
+                let binding = ConditionalBinding {
+                    state_key: state_key.clone(),
+                    operator: op.clone(),
+                    compare_val: cmp.clone(),
+                    true_branch: inst.true_branch.clone(),
+                    false_branch: inst.false_branch.clone(),
+                    current_bool: initial_bool,
+                };
 
-                    let branch = if initial_bool { &inst.true_branch } else { &inst.false_branch };
-                    for child_inst in branch {
-                        let mut copy = child_inst.clone();
-                        copy.parent = Some(id);
-                        execute_instruction(&copy, doc, scope);
-                    }
+                CONDITIONAL_BINDINGS.with(|cb| {
+                    cb.borrow_mut().insert(id, binding);
+                });
+
+                let branch = if initial_bool { &inst.true_branch } else { &inst.false_branch };
+                for child_inst in branch {
+                    let mut copy = child_inst.clone();
+                    copy.parent = Some(id);
+                    execute_instruction(&copy, doc, scope);
                 }
             }
         }
@@ -192,26 +212,35 @@ pub fn execute_instruction(inst: &Instruction, doc: &Document, scope: Option<&Ha
             if let (Some(id), Some(parent_id), Some(iter_key), Some(iter_name)) = 
                 (inst.id, inst.parent, &inst.iterable_key, &inst.iterator_name)
             {
-                if let Ok(anchor) = doc.create_element("div") {
-                    let _ = anchor.set_attribute("style", "display: contents;");
-                    set_dom_node(id, anchor.clone());
-
+                let node_id_str = format!("tin-node-{}", id);
+                let anchor = if let Some(existing) = doc.get_element_by_id(&node_id_str) {
+                    existing
+                } else if let Ok(new_anchor) = doc.create_element("div") {
+                    let _ = new_anchor.set_attribute("id", &node_id_str);
+                    let _ = new_anchor.set_attribute("style", "display: contents;");
                     if let Some(parent_el) = get_dom_node(parent_id) {
-                        let _ = parent_el.append_child(&anchor);
+                        if new_anchor.parent_element().as_ref() != Some(&parent_el) {
+                            let _ = parent_el.append_child(&new_anchor);
+                        }
                     }
+                    new_anchor
+                } else {
+                    return;
+                };
 
-                    let binding = ListBinding {
-                        iterable_key: iter_key.clone(),
-                        iterator_name: iter_name.clone(),
-                        loop_template: inst.loop_template.clone(),
-                    };
+                set_dom_node(id, anchor.clone());
 
-                    LIST_BINDINGS.with(|lb| {
-                        lb.borrow_mut().insert(id, binding);
-                    });
+                let binding = ListBinding {
+                    iterable_key: iter_key.clone(),
+                    iterator_name: iter_name.clone(),
+                    loop_template: inst.loop_template.clone(),
+                };
 
-                    render_list_dom(id, doc);
-                }
+                LIST_BINDINGS.with(|lb| {
+                    lb.borrow_mut().insert(id, binding);
+                });
+
+                render_list_dom(id, doc);
             }
         }
         _ => {}

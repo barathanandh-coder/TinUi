@@ -17,6 +17,8 @@ from .core.node import Node
 from .core.physics import SpringPhysics
 from .net.bridge import haptics
 
+_LAST_EXTRACTED_APP = None
+
 
 class App:
     """Production Hardware-Accelerated Universal Application Engine."""
@@ -254,6 +256,22 @@ class App:
 
     def run(self, prompt_target: bool = False):
         """Launches targeted device engine: Desktop Native Window, Mobile/Tablet Virtual Device, or Web Browser."""
+        if os.environ.get("TINPYUI_EXTRACT_AST") == "1":
+            prev_children = list(self.root_node.children) if self.root_node else []
+            with Node("Main") as root_node:
+                for c in prev_children:
+                    root_node.children.append(c)
+                user_built = self.build()
+                if user_built and user_built not in root_node.children:
+                    root_node.children.append(user_built)
+                for w in self.widgets:
+                    if w not in root_node.children:
+                        root_node.children.append(w)
+            self.root_node = root_node
+            global _LAST_EXTRACTED_APP
+            _LAST_EXTRACTED_APP = self
+            return
+
         if prompt_target:
             self.select_target_interactive()
 
@@ -424,6 +442,28 @@ class App:
                         break
                 except Exception:
                     pass
+        elif sys.platform == "darwin":
+            for browser_path in [
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium"
+            ]:
+                if os.path.exists(browser_path):
+                    try:
+                        subprocess.Popen([browser_path, f"--app={app_url}", f"--window-size={win_w},{win_h}"])
+                        opened = True
+                        break
+                    except Exception:
+                        pass
+        elif sys.platform.startswith("linux"):
+            for browser_cmd in ["google-chrome", "chromium-browser", "chromium", "microsoft-edge"]:
+                if shutil.which(browser_cmd):
+                    try:
+                        subprocess.Popen([browser_cmd, f"--app={app_url}", f"--window-size={win_w},{win_h}"])
+                        opened = True
+                        break
+                    except Exception:
+                        pass
 
         if not opened:
             webbrowser.open(app_url)
@@ -1292,8 +1332,65 @@ class App:
                 cb()
 
     def _run_native_app_host(self):
-        """Fallback Native OS Desktop Host Execution."""
-        print(f"[TinPyUI Native Engine] Created Custom Native Window Context for '{self.title}'.")
+        """Cross-Platform Native OS Desktop Host Execution (Windows, macOS, Linux)."""
+        import webbrowser
+        import subprocess
+        import shutil
+        self._ensure_public_assets("public")
+        httpd, port = self._start_local_server("public")
+        
+        app_url = f"http://127.0.0.1:{port}/index.html"
+        print(f"\n\033[1;32m[+] [TinPyUI Native Engine]\033[0m Host running at: \033[1;36m{app_url}\033[0m")
+        print(f"\033[1;32m[+] [TinPyUI Native Engine]\033[0m Launching desktop window for '{self.title}'...\n")
+
+        win_w = max(self.width, 1024)
+        win_h = max(self.height, 720)
+        opened = False
+
+        if sys.platform == "win32":
+            for browser_cmd in ["msedge.exe", "chrome.exe"]:
+                try:
+                    cmd = ["cmd", "/c", "start", browser_cmd, f"--app={app_url}", f"--window-size={win_w},{win_h}"]
+                    res = subprocess.run(cmd, capture_output=True)
+                    if res.returncode == 0:
+                        opened = True
+                        break
+                except Exception:
+                    pass
+        elif sys.platform == "darwin":
+            for browser_path in [
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium"
+            ]:
+                if os.path.exists(browser_path):
+                    try:
+                        subprocess.Popen([browser_path, f"--app={app_url}", f"--window-size={win_w},{win_h}"])
+                        opened = True
+                        break
+                    except Exception:
+                        pass
+        elif sys.platform.startswith("linux"):
+            for browser_cmd in ["google-chrome", "chromium-browser", "chromium", "microsoft-edge"]:
+                if shutil.which(browser_cmd):
+                    try:
+                        subprocess.Popen([browser_cmd, f"--app={app_url}", f"--window-size={win_w},{win_h}"])
+                        opened = True
+                        break
+                    except Exception:
+                        pass
+
+        if not opened:
+            webbrowser.open(app_url)
+
+        try:
+            while self.running:
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            print("\n[TinPyUI Native Engine] Application closed.")
+        finally:
+            try: httpd.shutdown()
+            except Exception: pass
 
     def _measure_node(self, node: Node, max_w: int) -> Tuple[int, int]:
         if node.tag == "GradientText": return max_w, 38
@@ -1320,7 +1417,7 @@ def run(app: Optional[App] = None):
     if app:
         app.run()
 
-def export_mobile(target_file: str = "main.tin", output_dir: str = "build/mobile/android", app_name: str = "TinPyUI App", package_name: str = "com.tinpyui.app", build_apk: bool = False):
+def export_mobile(target_file: str = "main.py", output_dir: str = "build/mobile/android", app_name: str = "TinPyUI App", package_name: str = "com.tinpyui.app", build_apk: bool = False):
     """Packages application into a standalone Android Gradle project and optionally compiles APK."""
     try:
         from pypi_build.tinpyui.mobile_export import export_android_project
@@ -1340,7 +1437,7 @@ def export_mobile(target_file: str = "main.tin", output_dir: str = "build/mobile
 
 export_android = export_mobile
 
-def export_ios(target_file: str = "main.tin", output_dir: str = "build/mobile/ios", app_name: str = "TinPyUI App", bundle_id: str = "com.tinpyui.app", build_ipa: bool = False):
+def export_ios(target_file: str = "main.py", output_dir: str = "build/mobile/ios", app_name: str = "TinPyUI App", bundle_id: str = "com.tinpyui.app", build_ipa: bool = False):
     """Packages application into a standalone Apple iOS Xcode project."""
     try:
         from pypi_build.tinpyui.mobile_export import export_ios_project

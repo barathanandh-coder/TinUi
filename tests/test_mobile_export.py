@@ -37,7 +37,7 @@ class TestMobileExportPipeline(unittest.TestCase):
         app_name = "CyberApp"
 
         res = export_android_project(
-            target_file="main.tin",
+            target_file="main.py",
             output_dir=out_dir,
             app_name=app_name,
             package_name=pkg_name,
@@ -78,7 +78,7 @@ class TestMobileExportPipeline(unittest.TestCase):
         """Verifies that tin.export_mobile() helper function works."""
         out_dir = os.path.join(self.test_dir, "android_api_test")
         res = tin.export_mobile(
-            target_file="main.tin",
+            target_file="main.py",
             output_dir=out_dir,
             app_name="TestApp",
             package_name="com.test.app"

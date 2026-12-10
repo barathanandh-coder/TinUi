@@ -33,12 +33,12 @@ def find_target_file(provided_file: Optional[str] = None) -> Optional[str]:
     """Finds the most logical UI file if not explicitly specified."""
     if provided_file and os.path.exists(provided_file):
         return provided_file
-    for candidate in ["main.tin", "index.tin", "app.tin", "main.py"]:
+    for candidate in ["main.py", "app.py", "index.py"]:
         if os.path.exists(candidate):
             return candidate
     return provided_file
 
-def ensure_web_assets(out_dir: str = "dist", target_file: str = "main.tin"):
+def ensure_web_assets(out_dir: str = "dist", target_file: str = "main.py"):
     """Bundles static WebAssembly runtime, HTML shell, and IR for web deployment."""
     os.makedirs(out_dir, exist_ok=True)
     current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -56,8 +56,8 @@ def ensure_web_assets(out_dir: str = "dist", target_file: str = "main.tin"):
             shutil.copyfile(cand, os.path.join(out_dir, "app.wasm"))
             break
 
-    # 2. Copy wasm_exec.js and tin-runtime.js
-    for asset in ["wasm_exec.js", "tin-runtime.js"]:
+    # 2. Copy wasm runtime scripts
+    for asset in ["tin_wasm_engine.js", "wasm_exec.js", "tin-runtime.js"]:
         for cand in [
             os.path.join(current_dir, asset),
             os.path.join(project_root, "src", "runtime", "js", asset),
@@ -94,6 +94,7 @@ def ensure_web_assets(out_dir: str = "dist", target_file: str = "main.tin"):
     </div>
     <canvas id="tin-canvas" style="display:block; width:100vw; height:100vh;"></canvas>
     <div id="tinui-root"></div>
+    <script src="tin_wasm_engine.js"></script>
     <script src="wasm_exec.js"></script>
     <script src="tin-runtime.js"></script>
 </body>

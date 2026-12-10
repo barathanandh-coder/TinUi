@@ -14,6 +14,7 @@ pkg_nomodules/
 
 # Compiler & IR Intermediates
 *.ir.json
+*.ir.bin
 
 # Python caches and bytecode
 __pycache__/

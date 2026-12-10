@@ -1,6 +1,62 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+fn deserialize_flex_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct FlexStringVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for FlexStringVisitor {
+        type Value = Option<String>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a string, number, boolean, or null")
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            deserializer.deserialize_any(FlexStringVisitor)
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+
+        fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+
+        fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+
+        fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+    }
+
+    deserializer.deserialize_option(FlexStringVisitor)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Instruction {
     pub op: String,
@@ -14,11 +70,11 @@ pub struct Instruction {
     pub child: Option<i32>,
     #[serde(default)]
     pub key: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_flex_string")]
     pub value: Option<String>,
     #[serde(rename = "type", default)]
     pub prop_type: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_flex_string")]
     pub initial: Option<String>,
     #[serde(default)]
     pub template: Option<String>,
@@ -34,7 +90,7 @@ pub struct Instruction {
     pub state_key: Option<String>,
     #[serde(default)]
     pub operator: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_flex_string")]
     pub compare_val: Option<String>,
     #[serde(default)]
     pub true_branch: Vec<Instruction>,

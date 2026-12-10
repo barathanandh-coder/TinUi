@@ -1,10 +1,10 @@
-// tin-runtime.js — TinPyUI v1.7.0 Omni-Platform Client Runtime & WebGL Shader Engine
+// tin-runtime.js — TinPyUI v1.8.0 Omni-Platform Client Runtime & WebGL Shader Engine
 try {
     console.log(
-        "%c⚡ TinPyUI v1.7.0 %c High-Performance Zero-DOM Python UI Framework\n" +
+        "%c⚡ TinPyUI v1.8.0 %c High-Performance Zero-DOM Python UI Framework\n" +
         "%c ⭐ GitHub:  https://github.com/barathanandh-coder/TinUi\n" +
         " 📦 PyPI:    pip install tinpyui-ff (https://pypi.org/project/tinpyui-ff/)\n" +
-        " 📦 NPM:     npm install tinui (https://www.npmjs.com/package/tinui)\n" +
+        " 📦 NPM:     npm install tinpyui (https://www.npmjs.com/package/tinpyui)\n" +
         " 🌐 Web:     https://github.com/barathanandh-coder/TinUi#readme",
         "background:#0f172a;color:#22d3ee;font-size:13px;font-weight:bold;padding:4px 8px;border-radius:4px 0 0 4px;",
         "background:#0f172a;color:#f8fafc;font-size:13px;padding:4px 8px;border-radius:0 4px 4px 0;",
@@ -33,7 +33,7 @@ try {
             <a href="https://pypi.org/project/tinpyui-ff/" target="_blank" rel="noopener noreferrer" title="View on PyPI (pip install tinpyui-ff)" style="color:#94a3b8;text-decoration:none;font-size:10px;font-family:monospace;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.06);transition:color 0.2s;">
                 PyPI
             </a>
-            <a href="https://www.npmjs.com/package/tinui" target="_blank" rel="noopener noreferrer" title="View on NPM (npm i tinui)" style="color:#94a3b8;text-decoration:none;font-size:10px;font-family:monospace;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.06);transition:color 0.2s;">
+            <a href="https://www.npmjs.com/package/tinpyui" target="_blank" rel="noopener noreferrer" title="View on NPM (npm i tinpyui)" style="color:#94a3b8;text-decoration:none;font-size:10px;font-family:monospace;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.06);transition:color 0.2s;">
                 NPM
             </a>
         `;
@@ -259,6 +259,11 @@ try {
                 try {
                     const data = JSON.parse(event.data);
                     if (data.type === 'reload_shader') {
+                        if (typeof window.TinUISetShaderUniform === 'function') {
+                            const val = parseFloat(data.value) || 0.0;
+                            window.TinUISetShaderUniform(data.target || 'shader-canvas', 'u_' + data.param, val);
+                            window.TinUISetShaderUniform(data.target || 'shader-canvas', data.param, val);
+                        }
                         if (data.param === 'speed' && window.updateShaderSpeed) {
                             window.updateShaderSpeed(data.value);
                         } else if (data.param === 'intensity' && window.updateShaderIntensity) {
@@ -270,7 +275,9 @@ try {
                         }
                     } else if (data.type === 'patch_node') {
                         // Targeted node patch without remounting canvas
-                        const el = document.querySelector(`[data-node-id="${data.node_id}"]`) || document.getElementById(`node-${data.node_id}`);
+                        const el = document.getElementById(`tin-node-${data.node_id}`) || 
+                                   document.querySelector(`[data-node-id="${data.node_id}"]`) || 
+                                   document.getElementById(`node-${data.node_id}`);
                         if (el) {
                             if (data.action === 'SET_TEXT') {
                                 el.textContent = data.value;
@@ -965,6 +972,25 @@ void main() {
         if (btn) {
             btn.classList.remove('bg-slate-800/80', 'border-slate-700', 'text-slate-300');
             btn.classList.add('active', 'bg-cyan-500/20', 'border-cyan-400', 'text-cyan-300', 'shadow-[0_0_15px_rgba(6,182,212,0.3)]');
+        }
+        const spaceRoot = document.getElementById('cinematic-space-root');
+        if (spaceRoot) {
+            const img = spaceRoot.querySelector('.nebula-layer-image');
+            if (preset === 'black_hole') {
+                spaceRoot.classList.add('black-hole-mode');
+                if (img) {
+                    img.classList.add('black-hole-mode');
+                    img.style.backgroundImage = "url('assets/blackhole_nebula_bg.jpg'), url('/assets/blackhole_nebula_bg.jpg')";
+                    img.style.backgroundPosition = "center center";
+                }
+            } else if (preset === 'pillars_of_creation') {
+                spaceRoot.classList.remove('black-hole-mode');
+                if (img) {
+                    img.classList.remove('black-hole-mode');
+                    img.style.backgroundImage = "url('assets/pillars_nebula_bg.jpg'), url('/assets/pillars_nebula_bg.jpg')";
+                    img.style.backgroundPosition = "center 25%";
+                }
+            }
         }
         const descEl = document.getElementById('shader-desc-text');
         if (descEl) descEl.textContent = `Active: ${preset}.frag`;
@@ -1715,6 +1741,9 @@ void main() {
                     if (node && node.op === 'APPEND_CHILD' && (node.parent === undefined || node.parent === null)) {
                         node.parent = 0;
                     }
+                    if (node && node.initial !== undefined && node.initial !== null) {
+                        node.initial = String(node.initial);
+                    }
                 }
                 return JSON.stringify(data);
             }
@@ -1772,6 +1801,7 @@ void main() {
                         window.TinUIRestore = _bindgen.TinUIRestore;
                         window.TinUIReloadShader = _bindgen.TinUIReloadShader;
                         window.TinUICompileShader = _bindgen.TinUICompileShader;
+                        window.TinUISetShaderUniform = _bindgen.TinUISetShaderUniform;
                         if (jsonIR) {
                             const normalizedIR = _normalizeJSONIR(jsonIR);
                             window.BootTinUI(normalizedIR);

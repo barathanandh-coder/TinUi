@@ -20,17 +20,21 @@ from tinpyui.core.wasm_memory_bridge import WasmMemoryBridge, WASM_BRIDGE_MAGIC
 class TestAOTCompiler(unittest.TestCase):
     def setUp(self):
         self.compiler = AOTCompiler()
-        self.sample_tin = """
-component App():
-    Section():
-        Card(morphism="glass", class_="p-6"):
-            Heading(text="Welcome to TinPyUI"):
-            Button(text="Click Me", onClick="doSomething"):
-        ShaderLayer(effect="black_hole", speed="1.2"):
+        self.sample_py = """
+import tinpyui as tin
+
+app = tin.App(title="Sample App")
+with app:
+    with tin.Section():
+        with tin.Card(morphism="glass", class_="p-6"):
+            tin.Heading("Welcome to TinPyUI")
+            tin.Button("Click Me", onClick="doSomething")
+        tin.Node("ShaderLayer", effect="black_hole", speed="1.2")
+app.run()
 """
 
-    def test_compile_tin_source_to_ir(self):
-        ir = self.compiler.compile_tin_source(self.sample_tin)
+    def test_compile_py_source_to_ir(self):
+        ir = self.compiler.compile_py_source(self.sample_py)
         self.assertIn("nodes", ir)
         nodes = ir["nodes"]
         self.assertTrue(len(nodes) > 0)
@@ -41,17 +45,15 @@ component App():
         self.assertIn("SET_ATTRIBUTE", ops)
         self.assertIn("APPEND_CHILD", ops)
 
-        # Check morphism attribute conversion (Go compiler leaves it as morphism="glass")
-        class_attrs = [n for n in nodes if n.get("key") == "morphism"]
+        class_attrs = [n for n in nodes if n.get("key") == "data-morphism"]
         self.assertTrue(len(class_attrs) > 0)
-        self.assertEqual("glass", class_attrs[0]["value"])
+        self.assertEqual("glass-morphism", class_attrs[0]["value"])
 
-        # Check text value
         texts = [n for n in nodes if n["op"] == "SET_TEXT"]
         self.assertTrue(any("Welcome to TinPyUI" in t["value"] for t in texts))
 
     def test_compile_to_binary_matrix(self):
-        bin_matrix = self.compiler.compile_to_binary_matrix(self.sample_tin)
+        bin_matrix = self.compiler.compile_to_binary_matrix(self.sample_py)
         self.assertIsInstance(bin_matrix, bytes)
         self.assertTrue(bin_matrix.startswith(b"TINB\x01"))
         
@@ -63,9 +65,9 @@ component App():
     def test_build_aot_static_bundle(self):
         tmp_dir = tempfile.mkdtemp()
         try:
-            entry_file = os.path.join(tmp_dir, "test_app.tin")
+            entry_file = os.path.join(tmp_dir, "test_app.py")
             with open(entry_file, "w", encoding="utf-8") as f:
-                f.write(self.sample_tin)
+                f.write(self.sample_py)
 
             dist_dir = os.path.join(tmp_dir, "dist")
             result = build_aot_static_bundle(entry_file, out_dir=dist_dir, app_name="Test App")
@@ -83,6 +85,26 @@ component App():
                 html_content = hf.read()
                 self.assertIn("Test App", html_content)
                 self.assertIn("app.ir.bin", html_content)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_regression_aot_absolute_path_dist_resolution(self):
+        """Verifies that an absolute entry path delegates with filename cwd so dist/app.ir.json is created."""
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            entry_abs = os.path.abspath(os.path.join(tmp_dir, "abs_app.py"))
+            with open(entry_abs, "w", encoding="utf-8") as f:
+                f.write(self.sample_py)
+
+            custom_out = os.path.abspath(os.path.join(tmp_dir, "custom_dist"))
+            result = build_aot_static_bundle(entry_abs, out_dir=custom_out, app_name="Absolute Path Test")
+
+            self.assertEqual(result["status"], "success")
+            self.assertTrue(os.path.exists(os.path.join(custom_out, "app.ir.json")))
+            self.assertTrue(os.path.exists(os.path.join(custom_out, "app.ir.bin")))
+            self.assertTrue(os.path.exists(os.path.join(custom_out, "index.html")))
+            self.assertGreater(os.path.getsize(os.path.join(custom_out, "app.ir.json")), 0)
+            self.assertGreater(os.path.getsize(os.path.join(custom_out, "app.ir.bin")), 0)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -196,33 +218,27 @@ class TestAOTCompilerEdgeCases(unittest.TestCase):
 
     def test_deep_nested_hierarchy_with_comments(self):
         deep_src = """
-# Top-level comment
-component Main():
-    # Section starts
-    Section(id="main_sec"):
-        # Level 1
-        Container(class_="wrapper"):
-            # Level 2
-            Grid(cols="3", gap=16):
-                # Level 3
-                Card(morphism="clay"):
-                    # Level 4
-                    Heading(text="Deep Header"):
-                    Text(text="Nested Text"):
+import tinpyui as tin
+app = tin.App(title="Deep")
+with app:
+    with tin.Container():
+        with tin.Section():
+            with tin.Grid(cols=3, gap=16):
+                with tin.Card(morphism="clay"):
+                    tin.Heading("Deep Header")
+                    tin.Text("Nested Text")
+app.run()
 """
-        ir = self.compiler.compile_tin_source(deep_src)
+        ir = self.compiler.compile_py_source(deep_src)
         nodes = ir["nodes"]
         self.assertTrue(len(nodes) > 0)
 
-        # Ensure all 6 elements were created (plus 5 injected nodes)
         creates = [n for n in nodes if n["op"] == "CREATE_NODE"]
         self.assertEqual(len(creates), 11)
 
-        # Check that parent-child relationships were linked
         appends = [n for n in nodes if n["op"] == "APPEND_CHILD"]
         self.assertEqual(len(appends), 11)
-        
-        # Verify text nodes
+
         texts = {n["id"]: n["value"] for n in nodes if n["op"] == "SET_TEXT"}
         self.assertTrue(any("Deep Header" in v for v in texts.values()))
         self.assertTrue(any("Nested Text" in v for v in texts.values()))
@@ -230,11 +246,14 @@ component Main():
     def test_all_morphism_variants(self):
         for morph in ["glass", "neu", "clay", "holo"]:
             src = f"""
-component Morph():
-    Card(morphism="{morph}"):
+import tinpyui as tin
+app = tin.App(title="Morph")
+with app:
+    tin.Card(morphism="{morph}")
+app.run()
 """
-            ir = self.compiler.compile_tin_source(src)
-            class_nodes = [n for n in ir["nodes"] if n.get("key") == "morphism" and n["value"] == morph]
+            ir = self.compiler.compile_py_source(src)
+            class_nodes = [n for n in ir["nodes"] if n.get("key") == "data-morphism" and n["value"] == f"{morph}-morphism"]
             self.assertEqual(len(class_nodes), 1)
 
 
@@ -320,12 +339,15 @@ class TestCliBuildProgrammatic(unittest.TestCase):
 
         tmp_dir = tempfile.mkdtemp()
         try:
-            entry = os.path.join(tmp_dir, "cli_test.tin")
+            entry = os.path.join(tmp_dir, "cli_test.py")
             with open(entry, "w", encoding="utf-8") as f:
                 f.write("""
-component App():
-    Section():
-        Heading(text="CLI Build Test"):
+import tinpyui as tin
+app = tin.App(title="CLI App")
+with app:
+    with tin.Section():
+        tin.Heading("CLI Build Test")
+app.run()
 """)
             out_dist = os.path.join(tmp_dir, "dist_output")
             args = argparse.Namespace(

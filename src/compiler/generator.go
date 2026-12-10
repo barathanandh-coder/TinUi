@@ -52,12 +52,12 @@ func (g *IRGenerator) Generate(components []*Component) IRBlueprint {
 			declaredStates[state.Name] = true
 			var val any
 			var typ string
-			if v, err := strconv.Atoi(state.Initial); err == nil {
-				val = v
+			if _, err := strconv.Atoi(state.Initial); err == nil {
+				val = state.Initial
 				typ = "int"
 			} else {
 				if state.Initial == "start_val" { // Mock resolution for Milestone 1
-					val = 0
+					val = "0"
 					typ = "int"
 				} else {
 					val = state.Initial
@@ -427,6 +427,8 @@ var TagMap = map[string]string{
 	"Input":              "input",
 	"AnimatedBackground": "div",
 	"ShaderLayer":        "div",
+	"Stylesheet":         "link",
+	"Style":              "style",
 	"WebGLCanvas":        "canvas",
 	"ParticleField":      "div",
 	"Navbar":             "nav",
@@ -517,6 +519,11 @@ func CompileAttributes(componentName string, props map[string]string) map[string
 		}
 		if secondary, ok := props["secondaryColor"]; ok {
 			attributes["data-shader-secondary"] = secondary
+		}
+	case "Stylesheet":
+		attributes["rel"] = "stylesheet"
+		if href, ok := props["href"]; ok {
+			attributes["href"] = href
 		}
 	case "WebGLCanvas":
 		styles = append(styles, "display: block; width: 100%; height: 100%; pointer-events: none;")

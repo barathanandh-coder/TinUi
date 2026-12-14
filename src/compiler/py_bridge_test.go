@@ -81,8 +81,8 @@ func TestParsePythonASTJSONAndGenerateIR(t *testing.T) {
 	}
 
 	html := GenerateHydrationShell(blueprint)
-	if len(html) == 0 || !containsSubstr(html, "tin-node-") {
-		t.Errorf("Expected valid hydration HTML with tin-node-* IDs")
+	if len(html) == 0 || !containsSubstr(html, `<div id="tinui-root"></div>`) {
+		t.Errorf("Expected clean root mount <div id=\"tinui-root\"></div> in HTML shell")
 	}
 }
 

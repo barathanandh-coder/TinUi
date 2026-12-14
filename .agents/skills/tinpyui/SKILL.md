@@ -26,9 +26,9 @@ TinPyUI (`v1.8.0`, Runtime ABI `4`) is a Zero-Virtual-DOM UI framework that comp
    - Always compile directly with the canonical compiler: `tinui build main.py -o dist`.
    - **NEVER** create Node/Python wrapper scripts (e.g., `scripts/build.js`) that read `dist/index.html` and modify it with regex, inject synthetic `<div>` trees outside the TinPyUI AST, or inject `<script>` monkey-patches.
    - Express every UI element, background layer, custom stylesheet (`tin.Node("Stylesheet", href="assets/...")`), modal, and WebGL canvas natively in Python.
-3. **Preserve Static DOM Hydration**:
-   - `html_hydrator.go` renders `<tag id="tin-node-<id>">` inside `<div id="tinui-root">`.
-   - `tinui_engine.wasm` (`BootTinUI`) hydrates existing `#tin-node-*` elements in place. Never clear `#tinui-root` on boot.
+3. **Clean Root Mount (`#tinui-root`)**:
+   - `html_hydrator.go` emits a clean `<div id="tinui-root"></div>` root mount in `index.html`.
+   - `tinui_engine.wasm` (`BootTinUI`) mounts and manages every `tin-node-<id>` element inside `#tinui-root` directly with Zero Virtual DOM. Never edit `index.html` manually.
 4. **Keep Build Outputs Out of Project Root**:
    - Always pass `-o dist` (or rely on `tinui build`'s default `dist/` directory).
    - Never leave `app.ir.json`, `app.ir.bin`, or generated `index.html` in the project root.
@@ -146,7 +146,7 @@ if __name__ == "__main__":
 
 1. **Syntax & Extraction Check**: Run `tinui check main.py` -> must print `Success!` and create no root artifacts.
 2. **Production Build**: Run `tinui build main.py -o dist` -> verify `dist/` has `index.html`, `app.ir.json`, `app.ir.bin`, `tin-runtime.js`, `tinui_engine.wasm`, `tin_wasm_engine.js`, `wasm_exec.js`, and `assets/` (if present).
-3. **Pure Output Audit**: Inspect `dist/index.html` -> confirm `<!-- TINPYUI GENERATED FILE` header, `id="tin-node-*"` elements inside `#tinui-root`, and zero injected post-build `<script>` or wrapper `<div>` hacks.
+3. **Pure Output Audit**: Inspect `dist/index.html` -> confirm `<!-- TINPYUI GENERATED FILE` header, clean `<div id="tinui-root"></div>` root mount, and zero injected post-build `<script>` or wrapper `<div>` hacks.
 4. **Compiler & Runtime Development Tests** (when modifying TinPyUI itself):
    - Go compiler & agent: `go test -count=1 ./src/compiler/... ./src/agent/...`
    - Python suite: `$env:PYTHONPATH="src"; python -m unittest discover -s tests`

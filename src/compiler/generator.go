@@ -418,8 +418,10 @@ func RegisterGlobalKeyframes(name, frames string) {
 var TagMap = map[string]string{
 	"Section":            "section",
 	"Row":                "div",
+	"Column":             "div",
 	"Card":               "div",
 	"Form":               "form",
+	"FormField":          "div",
 	"Heading":            "h2",
 	"Text":               "p",
 	"GradientText":       "span",
@@ -433,6 +435,7 @@ var TagMap = map[string]string{
 	"ParticleField":      "div",
 	"Navbar":             "nav",
 	"NavLink":            "a",
+	"NavItem":            "a",
 	"Marquee":            "marquee",
 	"HeroContainer":      "div",
 	"Span":               "span",
@@ -440,10 +443,12 @@ var TagMap = map[string]string{
 	"Route":              "div",
 	"Container":          "div",
 	"Surface":            "div",
+	"Window":             "div",
 	"CustomShader":       "canvas",
 	"Preload":            "div",
 	"Font":               "link",
 	"Image":              "img",
+	"Avatar":             "img",
 	"Video":              "video",
 	"Audio":              "audio",
 	"Header":             "header",
@@ -458,11 +463,38 @@ var TagMap = map[string]string{
 	"Select":             "select",
 	"Textarea":           "textarea",
 	"Modal":              "dialog",
+	"Dialog":             "dialog",
 	"Tooltip":            "div",
+	"Popover":            "div",
+	"Dropdown":           "div",
+	"Tabs":               "div",
+	"TabList":            "div",
+	"TabTrigger":         "button",
+	"TabContent":         "div",
+	"Accordion":          "div",
+	"AccordionItem":      "div",
+	"ToastContainer":     "div",
+	"Slider":             "input",
+	"Switch":             "button",
 	"Progress":           "progress",
+	"ProgressBar":        "progress",
 	"Spacer":             "div",
 	"VirtualStack":       "div",
 	"VirtualList":        "div",
+	"DataTable":          "div",
+	"LiveDataTable":      "div",
+	"DataGrid":           "div",
+	"Chart":              "div",
+	"LineChart":          "div",
+	"BarChart":           "div",
+	"DonutChart":         "div",
+	"Sparkline":          "div",
+	"TreeView":           "div",
+	"TreeNode":           "div",
+	"AIChat":             "div",
+	"ColorPicker":        "input",
+	"DatePicker":         "input",
+	"Calendar":           "div",
 }
 
 // ColorPalette defines the framework's internal global design variables
@@ -474,6 +506,18 @@ var ColorPalette = map[string]string{
 	"dark-glass":  "rgba(18, 19, 28, 0.75)",
 	"white":       "#ffffff",
 	"muted":       "#747d8c",
+}
+
+// formatCSSUnit appends "px" only when val is a bare number without CSS units.
+func formatCSSUnit(val string) string {
+	v := strings.TrimSpace(val)
+	if v == "" {
+		return v
+	}
+	if _, err := strconv.ParseFloat(v, 64); err == nil {
+		return v + "px"
+	}
+	return v
 }
 
 // CompileAttributes converts parsed TinPyUI properties into a raw inline style string
@@ -576,6 +620,8 @@ func CompileAttributes(componentName string, props map[string]string) map[string
 		}
 	case "Row":
 		styles = append(styles, "display: flex; flex-direction: row; box-sizing: border-box;")
+	case "Column":
+		styles = append(styles, "display: flex; flex-direction: column; box-sizing: border-box;")
 	case "Grid":
 		cols := props["cols"]
 		if cols == "" {
@@ -696,13 +742,13 @@ func CompileAttributes(componentName string, props map[string]string) map[string
 			}
 		case "maxWidth":
 			if val != "0" {
-				styles = append(styles, fmt.Sprintf("max-width: %spx; width: 100%%; margin-left: auto; margin-right: auto;", val))
+				styles = append(styles, fmt.Sprintf("max-width: %s; width: 100%%; margin-left: auto; margin-right: auto;", formatCSSUnit(val)))
 			}
 		case "minHeight":
 			if val == "screen" {
 				styles = append(styles, "min-height: 100vh;")
 			} else {
-				styles = append(styles, fmt.Sprintf("min-height: %spx;", val))
+				styles = append(styles, fmt.Sprintf("min-height: %s;", formatCSSUnit(val)))
 			}
 		case "height":
 			if val == "screen" {
@@ -710,7 +756,7 @@ func CompileAttributes(componentName string, props map[string]string) map[string
 			} else if val == "full" {
 				styles = append(styles, "height: 100%;")
 			} else {
-				styles = append(styles, fmt.Sprintf("height: %spx;", val))
+				styles = append(styles, fmt.Sprintf("height: %s;", formatCSSUnit(val)))
 			}
 		case "overflow":
 			styles = append(styles, fmt.Sprintf("overflow: %s;", val))
@@ -730,31 +776,32 @@ func CompileAttributes(componentName string, props map[string]string) map[string
 			if val == "full" {
 				styles = append(styles, "width: 100%;")
 			} else if val != "" {
-				styles = append(styles, fmt.Sprintf("width: %spx;", val))
+				styles = append(styles, fmt.Sprintf("width: %s;", formatCSSUnit(val)))
 			}
 		case "padding", "paddingY", "paddingBottom":
-			// Map padding models quickly
+			uval := formatCSSUnit(val)
 			if key == "padding" {
-				styles = append(styles, fmt.Sprintf("padding: %spx;", val))
+				styles = append(styles, fmt.Sprintf("padding: %s;", uval))
 			} else if key == "paddingY" {
-				styles = append(styles, fmt.Sprintf("padding-top: %spx; padding-bottom: %spx;", val, val))
+				styles = append(styles, fmt.Sprintf("padding-top: %s; padding-bottom: %s;", uval, uval))
 			} else {
-				styles = append(styles, fmt.Sprintf("padding-bottom: %spx;", val))
+				styles = append(styles, fmt.Sprintf("padding-bottom: %s;", uval))
 			}
 		case "marginTop", "marginBottom":
+			uval := formatCSSUnit(val)
 			if key == "marginTop" {
-				styles = append(styles, fmt.Sprintf("margin-top: %spx;", val))
+				styles = append(styles, fmt.Sprintf("margin-top: %s;", uval))
 			} else {
-				styles = append(styles, fmt.Sprintf("margin-bottom: %spx;", val))
+				styles = append(styles, fmt.Sprintf("margin-bottom: %s;", uval))
 			}
 		case "gap":
-			styles = append(styles, fmt.Sprintf("gap: %spx;", val))
+			styles = append(styles, fmt.Sprintf("gap: %s;", formatCSSUnit(val)))
 		case "position":
 			styles = append(styles, fmt.Sprintf("position: %s;", val))
 		case "top":
-			styles = append(styles, fmt.Sprintf("top: %spx;", val))
+			styles = append(styles, fmt.Sprintf("top: %s;", formatCSSUnit(val)))
 		case "right":
-			styles = append(styles, fmt.Sprintf("right: %spx;", val))
+			styles = append(styles, fmt.Sprintf("right: %s;", formatCSSUnit(val)))
 		case "zIndex":
 			styles = append(styles, fmt.Sprintf("z-index: %s;", val))
 		case "hoverGlow":

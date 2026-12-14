@@ -89,9 +89,9 @@ app.run()
 
             ir = json.loads((out_dir / "app.ir.json").read_text(encoding="utf-8"))
             self.assertEqual(ir["_tinpyui"]["runtime_abi"], 4)
+            self.assertTrue(any(n.get("value") == "Built From Python" for n in ir["nodes"]))
             html = (out_dir / "index.html").read_text(encoding="utf-8")
-            self.assertIn("tin-node-", html)
-            self.assertIn("Built From Python", html)
+            self.assertIn('<div id="tinui-root"></div>', html)
 
 
 if __name__ == "__main__":

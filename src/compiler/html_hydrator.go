@@ -125,13 +125,7 @@ func GenerateHydrationShell(blueprint IRBlueprint) string {
 	builder.WriteString("    <script src=\"tin-runtime.js\"></script>\n")
 	builder.WriteString("</head>\n")
 	builder.WriteString("<body>\n")
-	builder.WriteString("    <div id=\"tinui-root\">\n")
-
-	// Build tree recursively
-	tree := buildTree(blueprint.Nodes, 0)
-	builder.WriteString(renderTree(tree, 2, preloadMap))
-
-	builder.WriteString("    </div>\n")
+	builder.WriteString("    <div id=\"tinui-root\"></div>\n")
 	builder.WriteString("</body>\n")
 	builder.WriteString("</html>\n")
 
